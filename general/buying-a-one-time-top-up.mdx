@@ -1,0 +1,64 @@
+---
+title: "One-time Data Top-ups"
+description: "Learn how to add Residential or Mobile data to your plan with a single payment, and when to upgrade your plan instead"
+---
+
+A one-time top-up adds Residential or Mobile data (GB) to your account with a single payment. Nothing renews, and your plan, its price and its billing date do not change. Like all Byteful data, top-up data never expires.
+
+## Top-up or plan upgrade?
+
+| | One-time top-up | Plan upgrade |
+| --- | --- | --- |
+| What you pay | The GB you buy, once | The difference between your current plan and the larger plan, now. Then the larger plan every month |
+| When you get the GB | When the payment completes | At once, then on every billing date |
+| Your monthly plan | Does not change | Changes to the larger plan |
+| Your billing date | Does not change | Does not change |
+| How you pay | Balance, card or cryptocurrency, at checkout | Your account balance |
+
+Buy a top-up when you need more data this month only. [Upgrade your plan](/general/changing-your-data-plan) when you need more data every month.
+
+## Before you buy a top-up
+
+* You must have an active Residential or Mobile plan of the same type.
+* The plan must not be paused. To buy a top-up for a paused plan, unpause the plan first.
+* A plan that is set to cancel at the end of its billing period counts as active.
+
+## Buying a top-up
+
+1. Open **Residential Proxies** or **Mobile Proxies** in the sidebar.
+2. On the **Overview** tab, click **Buy a top-up** in the **Data available** card. The **Buy more** button on the dashboard home page opens the same screen.
+
+   <img
+     src="/images/general/service-management/data-plan-cards.png"
+     alt="The Data available and Current plan cards, with the Buy a top-up and Upgrade plan buttons"
+   />
+
+3. On the **One-time top-up** tab, select an amount, or click **Enter a custom quantity**. The price per GB decreases as the amount increases.
+4. Optional: enter a discount code in the order summary and click **Apply**.
+5. Click **Continue to checkout**.
+
+   <img
+     src="/images/general/service-management/top-up.png"
+     alt="The One-time top-up tab, with 100 GB selected and an order summary that shows a one-time payment"
+   />
+
+6. Select a payment method, then click **Continue to checkout** and complete the payment.
+
+<img
+  src="/images/general/service-management/top-up-checkout.png"
+  alt="The payment step of a top-up, paid from the account balance"
+/>
+
+The GB are added to your data balance when the payment completes. The top-up shows in **Billing → Invoices** with the service ID of your plan. The invoice line is "Residential Data (GB) (one-time top-up)" or "Mobile Data (GB) (one-time top-up)", with the GB as the quantity.
+
+<Note>
+If you pause or cancel your plan, Byteful voids the unpaid top-up invoices of that plan. A paid top-up is not affected: its GB stay on your account.
+</Note>
+
+## Buying a top-up with the API
+
+Send `is_data_top_up: true` to [Generate Checkout Quote](/api-reference/checkout/generate-checkout-quote) and [Create Checkout](/api-reference/checkout/create-checkout), with the monthly price of your plan's product type in `line_items`. The API pays the top-up from your balance.
+
+* The quote returns `data_top_up_service_id`, the ID of the plan that the top-up adds its GB to.
+* A successful checkout returns that plan ID in `service_id`, and an empty `created` list. A top-up does not create a new service.
+* The API answers `422` when you have no active plan of that type, or when the plan is paused.

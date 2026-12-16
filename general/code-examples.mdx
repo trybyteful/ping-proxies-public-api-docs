@@ -1,0 +1,970 @@
+---
+title: 'Code Examples'
+description: 'Code examples of how to use Byteful services using Python'
+---
+
+To help customers with debugging, Byteful provides TCP and UDP servers for testing proxy connectivity.
+
+- https://http-ip.tools.byteful.com. Responds to any HTTP request with your IP address.
+- tcp-echo.tools.byteful.com:40000. Accepts TCP connections and returns any bytes received.
+- udp-echo.tools.byteful.com:50000. Accepts UDP datagrams and  returns any bytes received.
+- udp-ip.tools.byteful.com:50001. Accepts UDP datagrams and returns your IP address.
+
+In our examples we use these servers as our end targets. Feel free to use them in your own code for testing your proxies.
+
+<Note>
+We try to showcase different libraries and methods for proxying. If an example uses a different library to the one you are using, check the other examples.
+
+ - Python examples rely on implicit behaviours of modules to execute different proxying methods.
+ - Rust examples are more explicit and show exactly how the mechanisms of proxying work.
+</Note>
+
+## SOCKS5
+SOCKS proxies allow you to tunnel both TCP and UDP traffic, making them a very good choice for things like gaming or VOIP (Voice over IP).
+
+<Accordion title = "SOCKS5 TCP">
+<Tabs>
+	<Tab title="Python">
+		```python main.py
+		# pip install -U 'requests[socks]'
+		import requests
+
+		USER = "..."
+		PASS = "..."
+
+		PROXY = "residential.byteful.com"
+		PORT = 8765
+
+		PROXY_STRING = f"socks5://{USER}:{PASS}@{PROXY}:{PORT}"
+		PROXIES = {"http": PROXY_STRING, "https": PROXY_STRING}
+
+		TARGET = "https://http-ip.tools.byteful.com"
+
+		def main():
+		    resp = requests.get(TARGET, proxies=PROXIES)
+		```
+
+		`requests` allows us to quickly establish a SOCKS5 connection and send a HTTP request over it.
+	</Tab>
+
+ 	<Tab title="Rust">
+		```rust main.rs
+		// tokio = { version = "1", features = ["full"] }
+		// reqwest = { version = "0.12", features = ["socks"] }
+
+		const USER: &str = "...";
+		const PASS: &str = "...";
+
+		const PROXY: &str = "residential.byteful.com";
+		const PORT: u16 = 8765;
+
+		const TARGET: &str = "https://http-ip.tools.byteful.com";
+
+		#[tokio::main]
+		async fn main() {
+		    let proxy_string = format!("socks5h://{USER}:{PASS}@{PROXY}:{PORT}");
+		    let proxy = reqwest::Proxy::all(proxy_string).expect("proxy failed to build");
+
+		    let client = reqwest::Client::builder()
+		        .proxy(proxy)
+		        .build()
+		        .expect("failed to build reqwest client");
+
+		    let res = client
+		        .get(TARGET)
+		        .send()
+		        .await
+		        .expect("failed sending/receiving request/resposne");
+
+		    let status = res.status();
+		    let body = res.text().await.expect("failed to read body");
+
+		    println!("Status: {status}");
+		    println!("{body}");
+		}
+		```
+
+		There are many ways to proxy TCP using SOCKS5 in Rust. The example above uses `Reqwest`, Rust's most popular high-level HTTP client.
+
+		<Note>
+			The SOCKS5 proxy connector in `Reqwest` was actually created by us in an effort to contribtue back to the open source community.
+		</Note>
+	</Tab>
+</Tabs>
+</Accordion>
+
+
+<Accordion title = "SOCKS5 UDP">
+For our UDP examples, we use the Byteful UDP test server. This server, open and free to everyone, returns the IP address of any connection formed with it.
+
+<Tabs>
+	<Tab title="Python">
+		```python main.py
+		# pip install -U pysocks
+		import socks
+		import socket
+
+
+		USER = "..."
+		PASS = "..."
+
+		PROXY = "residential.byteful.com"
+		PORT = 8765
+
+		# Byteful UDP-based IP reporting server
+		TARGET_URI = "udp-ip.tools.byteful.com"
+		TARGET_PORT = 50001
+
+		def main():
+		    # Bind UDP Socket
+		    ss = socks.socksocket(socket.AF_INET, socket.SOCK_DGRAM)
+
+		    # Proxy all datagrams through Byteful UDP proxy
+		    ss.set_proxy(socks.SOCKS5, PROXY, PORT, False, USER, PASS)
+
+		    # Send a byte to the server and receive our IP address back
+		    ss.sendto(b"\x00", (TARGET_URI, TARGET_PORT))
+		    (ip, _) = ss.recvfrom(16)
+
+		```
+
+		For SOCKS UDP proxying we rely on `PySocks`, which provides an API like that of the `socket` module, except the data sent on the socket gets proxied.
+
+		<Note>
+		`PySocks` has a bug and performs UDP proxying slightly wrong - a result of them misunderstanding the  RFC. If you change the `False` to `True`, this will cause proxying to fail even though it should work fine. We have a PR to `PySocks` submitted and waiting to be merged.
+		</Note>
+	</Tab>
+
+	<Tab title="Rust">
+		```rust main.rs
+			// tokio = { version = "1", features = ["full"] }
+			// fast-socks5 = "0.10"
+
+			use fast_socks5::client::Socks5Datagram;
+			use tokio::net::TcpStream;
+
+			const USER: &str = "...";
+			const PASS: &str = "...";
+
+			const PROXY: &str = "residential.byteful.com";
+			const PORT: u16 = 8765;
+
+			const TARGET: &str = "udp-ip.tools.byteful.com";
+			const TARGET_PORT: u16 = 50001;
+
+			#[tokio::main]
+			async fn main() {
+			    let socket = {
+			        let socket = TcpStream::connect((PROXY, PORT)).await.unwrap();
+			        let local_addr = socket.local_addr().unwrap();
+
+			        Socks5Datagram::bind_with_password(socket, local_addr, USER, PASS)
+			            .await
+			            .unwrap()
+			    };
+
+			    socket
+			        .send_to(b"Hello", (TARGET, TARGET_PORT))
+			        .await
+			        .unwrap();
+
+			    let mut buf = [0; 256];
+			    let (len, remote_addr) = socket.recv_from(&mut buf).await.unwrap();
+			    let msg = String::from_utf8(buf[..len].to_vec()).unwrap();
+
+			    println!("Recv From: {remote_addr}");
+			    println!("Proxy IP: {msg}");
+			}
+		```
+	</Tab>
+</Tabs>
+</Accordion>
+
+
+## HTTP
+HTTP proxies can either tunnel TPC traffic, or HTTP request. They do this by using the CONNECT method for  establishing TCP tunnels or acting as a man in the middle, directly forwarding any non-CONNECT requests it receives.
+
+<Accordion title = "HTTP/1.1">
+	<Accordion title = "HTTP/1.1 CONNECT">
+	The CONNECT method is very simple. Simply send your target destination and proxy credentials to the proxy server in a request using the CONNECT method. The proxy server will establish a tunnel to that target server, send you a 200 OK telling you the proxy tunnel has been established, then blindly funnel bytes between you and your target.
+
+	<Tabs>
+		<Tab title="Python">
+			```python main.py
+			# pip install -U requests
+			import requests
+
+			USER = "..."
+			PASS = "..."
+
+			PROXY = "residential.byteful.com"
+			PORT = 8765
+
+			PROXY_STRING = f"http://{USER}:{PASS}@{PROXY}:{PORT}"
+			PROXIES = {"http": PROXY_STRING, "https": PROXY_STRING}
+
+			TARGET = "https://http-ip.tools.byteful.com"
+
+			def main():
+			    resp = requests.get(TARGET, proxies=PROXIES)
+			```
+
+			`requests` lets us quickly establish a proxy connection and send a HTTP request over it. Any proxy request to a HTTPS target will use a CONNECT to establish the proxy tunnel.
+		</Tab>
+
+		<Tab title="Rust">
+		
+			```rust main.rs
+			// ureq = "3"
+
+			const USER: &str = "...";
+			const PASS: &str = "...";
+
+			const PROXY: &str = "residential.byteful.com";
+			const PORT: u16 = 8765;
+
+			const TARGET: &str = "https://http-ip.tools.byteful.com";
+
+			fn main() {
+			    let proxy = ureq::Proxy::builder(ureq::ProxyProtocol::Http)
+			        .username(USER)
+			        .password(PASS)
+			        .host(PROXY)
+			        .port(PORT)
+			        .build()
+			        .expect("failed to build proxy");
+
+			    let agent = ureq::Agent::config_builder()
+			        .proxy(Some(proxy))
+			        .build()
+			        .new_agent();
+
+			    let res = agent
+			        .get(TARGET)
+			        .call()
+			        .expect("failed sending/receiving request/response");
+
+			    let status = res.status();
+			    let body = res
+			        .into_body()
+			        .read_to_string()
+			        .expect("failed to read body");
+
+			    println!("Status: {status}");
+			    println!("{body}");
+			}
+			```
+			This example uses `ureq`, a syncrhonous library. For an async client, slightly modify the Rust-based SOCKS TCP example (change the proxy string scheme from "socks5h" to "http")
+
+			<Note>
+				The CONNECT proxying logic underlying `ureq` (`ureq-proto`) was actually written by us to bring the library in-line with the RFC and ensure maximum compatibility.
+			</Note>
+		</Tab>
+	</Tabs>
+	</Accordion>
+
+	<Accordion title = "HTTP/1.1 MITM">
+	MITM proxying is even simpler than the CONNECT method. Simply send your request directly to the server and it will forward it for you. Unfortunately, the  simplicity of MITM proxying is offset by security risks as you can no longer perform _TLS to the Target_ to encrypt your data  and hide it from anyone listening and even the proxy server itself.
+	<Tabs>
+		<Tab title="Python">
+			```python main.py
+				# pip install -U requests
+				import requests
+
+				USER = "..."
+				PASS = "..."
+
+				PROXY = "residential.byteful.com"
+				PORT = 8765
+
+				PROXY_STRING = f"http://{USER}:{PASS}@{PROXY}:{PORT}"
+				PROXIES = {"http": PROXY_STRING, "https": PROXY_STRING}
+
+				TARGET = "http://http-ip.tools.byteful.com"
+
+				def main():
+				    resp = requests.get(TARGET, proxies=PROXIES)
+			```
+
+			`requests` lets us quickly establish a proxy connection and send a HTTP request over it. Any proxy request to a HTTP target will use MITM-style proxy requests.
+		</Tab>
+
+		<Tab title="Rust">
+			```rust main.rs
+				// tokio = { version = "1", features = ["full"] }
+				// reqwest = { version = "0.12", features = ["socks"] }
+
+				const USER: &str = "...";
+				const PASS: &str = "...";
+
+				const PROXY: &str = "residential.byteful.com";
+				const PORT: u16 = 8765;
+
+				const TARGET: &str = "http://http-ip.tools.byteful.com";
+
+				#[tokio::main]
+				async fn main() {
+				    let proxy_string = format!("http://{USER}:{PASS}@{PROXY}:{PORT}");
+				    let proxy = reqwest::Proxy::all(proxy_string).expect("proxy failed to build");
+
+				    let client = reqwest::Client::builder()
+				        .proxy(proxy)
+				        .build()
+				        .expect("failed to build reqwest client");
+
+				    let res = client
+				        .get(TARGET)
+				        .send()
+				        .await
+				        .expect("failed sending/receiving request/resposne");
+
+				    let status = res.status();
+				    let body = res.text().await.expect("failed to read body");
+
+				    println!("Status: {status}");
+				    println!("{body}");
+				}
+			```
+
+			`ureq` always uses a CONNECT  tunnel, even when proxying to HTTP targets (which we believe is the best option). `reqwest`, doesn't. By setting our target to a non-HTTPS  site, `reqwest` will simply send a GET request with a `Proxy-Authorization` header - MITM style.
+		</Tab>
+	</Tabs>
+	</Accordion>
+</Accordion>
+
+
+<Accordion title = "HTTP/2">
+HTTP/2 offers many advantages over HTTP/1.1. You can read about (or watch) these advantages in our blog _here_. To summarise however, HTTP/2 lets  you send multiple requests over the same connection, concurrently. Alllowing greater throughput with lower overhead.
+
+You can't just speak HTTP/2 with a server, as not all servers support it. Fortunately, there exist three methods turning a TCP connection into a HTTP/2 connection:
+
+- Prior Knowledge. Just asssume it speaks HTTP/2.
+- HTTP/1.1 Ugprade. Speak HTTP/1 to the server and ask it to do HTTP/2.
+- ALPN. When doing the TLS handshake, ask the server what protocols it supports.
+
+On our services, we support Prior Knowledge and ALPN. The examples below show how to use both methods.
+
+	<Accordion title = "HTTP/2 CONNECT">
+	CONNECTs with HTTP/2 work just the same as in HTTP/1.1, except you can send multiple of them over the same connection at the same time. In this example, we use ALPN to upgrade our connection to HTTP/2 and send a HTTP/2 CONNECT.
+	<Tabs>
+		<Tab title="Python">
+			```python main.py
+			# pip install -U 'httpx[http2]'
+			import httpx
+
+			USER = "..."
+			PASS = "..."
+
+			PROXY = "residential.byteful.com"
+			PORT = 8765
+
+			PROXY_STRING = f"https://{USER}:{PASS}@{PROXY}:{PORT}"
+
+			TARGET1 = "https://http-ip.tools.byteful.com"
+			TARGET2 = "https://http-ip.tools.byteful.com"
+			TARGET3 = "https://http-ip.tools.byteful.com"
+
+			def main():
+			    # Three requests will all use the same TCP connection to the proxy thanks to ALPN and HTTP/2
+			    with httpx.Client(proxy=PROXY_STRING, http2=True) as client:
+			        resp = client.get(TARGET1)
+			        resp = client.get(TARGET2)
+			        resp = client.get(TARGET3)
+			```
+
+			`httpx` is a more modern and feature-rich HTTP library. Unlike `requests`, it supports versions other than HTTP/1.1 and will use ALPN  to upgrade requests (including those to a proxy) where possible.
+		</Tab>
+	</Tabs>
+	</Accordion>
+
+	<Accordion title = "HTTP/2 MITM">
+	<Tabs>
+		<Tab title="Python">
+			```python main.py
+			# pip install -U 'httpx[http2]'
+			import httpx
+
+			USER = "..."
+			PASS = "..."
+
+			PROXY = "residential.byteful.com"
+			PORT = 8765
+
+			PROXY_STRING = f"https://{USER}:{PASS}@{PROXY}:{PORT}"
+
+			TARGET1 = "http://http-ip.tools.byteful.com"
+			TARGET2 = "http://http-ip.tools.byteful.com"
+			TARGET3 = "http://http-ip.tools.byteful.com"
+
+			def main():
+			    with httpx.Client(proxy=PROXY_STRING, http2=True) as client:
+			        resp = client.get(TARGET1)
+			        resp = client.get(TARGET2)
+			        resp = client.get(TARGET3)
+			```
+
+			As with HTTP/1.1, any requests to a HTTP target will be sent MITM-style. The connection is re-used, just as  it is in the HTTP/2 CONNECT example.
+		</Tab>
+	</Tabs>
+	</Accordion>
+</Accordion>
+
+<Accordion title = "HTTP/3">
+The CONNECT method, even when used with HTTP/3 proxies which operate over UDP and QUIC, still establishes a TCP connection to the target. If you wish to establish UDP proxy connection using HTTP/3 "connection" to the target, you need to use the as-yet unsupported (by everyone, everywhere) CONNECT-UDP method. Alternatively, using SOCKS5 UDP.
+
+This means that there is currently no way to use HTTP/3 to establish a tunnel over which you can send HTTP/3 traffic. MITM-style porxying does allow you to  send HTTP/3 requests to your end target however.
+
+	<Accordion title = "HTTP/3 CONNECT">
+	<Tabs>
+		<Tab title="Rust">
+			```rust main.rs
+			// tokio = { version = "1", features = ["full"] }
+			// rustls = "0.23"
+			// tokio-rustls = "0.26"
+			// webpki-roots = "1"
+			// quinn = "0.11"
+			// h3 = "0.0.8"
+			// h3-quinn = "0.0.10"
+			// http = "1"
+			// bytes = "1"
+
+			use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+			use std::sync::Arc;
+
+			use bytes::{Buf, Bytes};
+			use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+			const PROXY: &str = "residential.byteful.com";
+			const PORT: u16 = 8765;
+			// "Basic " followed by the Base64 encoding of "USER:PASS".
+			const PROXY_AUTH: &str = "Basic ...";
+
+			const TARGET_HOST: &str = "http-ip.tools.byteful.com";
+			const TARGET_PORT: u16 = 443;
+
+			#[tokio::main]
+			async fn main() {
+			    rustls::crypto::aws_lc_rs::default_provider()
+			        .install_default()
+			        .expect("failed to install rustls crypto provider");
+
+			    let proxy_addr = resolve(PROXY, PORT).await;
+			    let mut endpoint = quinn::Endpoint::client(unspecified_addr(proxy_addr))
+			        .expect("failed to bind UDP socket");
+			    endpoint.set_default_client_config(quic_config());
+
+			    let conn = endpoint
+			        .connect(proxy_addr, PROXY)
+			        .expect("failed to start QUIC handshake")
+			        .await
+			        .expect("QUIC handshake with proxy failed");
+
+			    let (mut driver, mut send_request) = h3::client::new(h3_quinn::Connection::new(conn))
+			        .await
+			        .expect("HTTP/3 handshake with proxy failed");
+			    tokio::spawn(async move { driver.wait_idle().await });
+
+			    // A CONNECT request names the target in authority form: host:port.
+			    let req = http::Request::builder()
+			        .method(http::Method::CONNECT)
+			        .uri(format!("{TARGET_HOST}:{TARGET_PORT}"))
+			        .header(http::header::PROXY_AUTHORIZATION, PROXY_AUTH)
+			        .body(())
+			        .expect("failed to build CONNECT request");
+
+			    let mut stream = send_request
+			        .send_request(req)
+			        .await
+			        .expect("failed to send CONNECT request");
+			    let res = stream
+			        .recv_response()
+			        .await
+			        .expect("failed to receive CONNECT response");
+			    assert!(res.status().is_success(), "proxy refused CONNECT: {}", res.status());
+
+			    // The HTTP/3 stream is now a TCP tunnel to the target. Copy bytes between
+			    // the stream and one end of an in-memory pipe, so that TLS can use the other end.
+			    let (mut send, mut recv) = stream.split();
+			    let (tunnel, pipe) = tokio::io::duplex(64 * 1024);
+			    let (mut pipe_read, mut pipe_write) = tokio::io::split(pipe);
+
+			    tokio::spawn(async move {
+			        let mut buf = vec![0; 16 * 1024];
+			        while let Ok(n @ 1..) = pipe_read.read(&mut buf).await {
+			            if send.send_data(Bytes::copy_from_slice(&buf[..n])).await.is_err() {
+			                return;
+			            }
+			        }
+			        let _ = send.finish().await;
+			    });
+
+			    tokio::spawn(async move {
+			        while let Ok(Some(mut chunk)) = recv.recv_data().await {
+			            let chunk = chunk.copy_to_bytes(chunk.remaining());
+			            if pipe_write.write_all(&chunk).await.is_err() {
+			                return;
+			            }
+			        }
+			        let _ = pipe_write.shutdown().await;
+			    });
+
+			    // TLS to the target runs inside the tunnel. The proxy cannot read this traffic.
+			    let tls = tokio_rustls::TlsConnector::from(Arc::new(tls_config(b"http/1.1")));
+			    let server_name = rustls::pki_types::ServerName::try_from(TARGET_HOST)
+			        .expect("target host is not a valid server name");
+			    let mut tls_stream = tls
+			        .connect(server_name, tunnel)
+			        .await
+			        .expect("TLS handshake with target failed");
+
+			    let request = format!("GET / HTTP/1.1\r\nHost: {TARGET_HOST}\r\nConnection: close\r\n\r\n");
+			    tls_stream
+			        .write_all(request.as_bytes())
+			        .await
+			        .expect("failed to send request to target");
+
+			    let mut response = Vec::new();
+			    tls_stream
+			        .read_to_end(&mut response)
+			        .await
+			        .expect("failed to read response from target");
+			    println!("{}", String::from_utf8_lossy(&response));
+			}
+
+			async fn resolve(host: &str, port: u16) -> SocketAddr {
+			    tokio::net::lookup_host((host, port))
+			        .await
+			        .unwrap_or_else(|e| panic!("failed to resolve {host}: {e}"))
+			        .next()
+			        .unwrap_or_else(|| panic!("{host} has no address"))
+			}
+
+			fn unspecified_addr(peer: SocketAddr) -> SocketAddr {
+			    if peer.is_ipv4() {
+			        (Ipv4Addr::UNSPECIFIED, 0).into()
+			    } else {
+			        (Ipv6Addr::UNSPECIFIED, 0).into()
+			    }
+			}
+
+			fn tls_config(alpn: &[u8]) -> rustls::ClientConfig {
+			    let roots = rustls::RootCertStore {
+			        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+			    };
+			    let mut config = rustls::ClientConfig::builder()
+			        .with_root_certificates(roots)
+			        .with_no_client_auth();
+			    config.alpn_protocols = vec![alpn.to_vec()];
+			    config
+			}
+
+			fn quic_config() -> quinn::ClientConfig {
+			    let tls = quinn::crypto::rustls::QuicClientConfig::try_from(tls_config(b"h3"))
+			        .expect("TLS config is not valid for QUIC");
+			    quinn::ClientConfig::new(Arc::new(tls))
+			}
+			```
+
+			This example shows how you can use the `h3` crate to execute a CONNECT request and proxy TCP traffic. The client does TLS to the target inside the tunnel, so the proxy cannot read the request or the response. If you wish to proxy traffic other than TCP, you'll need to use the CONNECT-UDP or CONNECT-IP methods.
+
+			HTTP/3 is still relatively new and unsupported. HTTP/3 proxying even more so.
+		</Tab>
+	</Tabs>
+	</Accordion>
+
+	<Accordion title = "HTTP/3 MITM">
+	<Tabs>
+		<Tab title="Rust">
+			```rust main.rs
+			// tokio = { version = "1", features = ["full"] }
+			// rustls = "0.23"
+			// webpki-roots = "1"
+			// quinn = "0.11"
+			// h3 = "0.0.8"
+			// h3-quinn = "0.0.10"
+			// http = "1"
+			// bytes = "1"
+
+			use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+			use std::sync::Arc;
+
+			use bytes::Buf;
+
+			const PROXY: &str = "residential.byteful.com";
+			const PORT: u16 = 8765;
+			// "Basic " followed by the Base64 encoding of "USER:PASS".
+			const PROXY_AUTH: &str = "Basic ...";
+
+			const TARGET: &str = "https://http-ip.tools.byteful.com/";
+
+			#[tokio::main]
+			async fn main() {
+			    rustls::crypto::aws_lc_rs::default_provider()
+			        .install_default()
+			        .expect("failed to install rustls crypto provider");
+
+			    let proxy_addr = resolve(PROXY, PORT).await;
+			    let mut endpoint = quinn::Endpoint::client(unspecified_addr(proxy_addr))
+			        .expect("failed to bind UDP socket");
+			    endpoint.set_default_client_config(quic_config());
+
+			    let conn = endpoint
+			        .connect(proxy_addr, PROXY)
+			        .expect("failed to start QUIC handshake")
+			        .await
+			        .expect("QUIC handshake with proxy failed");
+
+			    let (mut driver, mut send_request) = h3::client::new(h3_quinn::Connection::new(conn))
+			        .await
+			        .expect("HTTP/3 handshake with proxy failed");
+			    tokio::spawn(async move { driver.wait_idle().await });
+
+			    // The proxy reads the target from the request, opens its own HTTP/3
+			    // connection to the target and forwards the request.
+			    let req = http::Request::get(TARGET)
+			        .header(http::header::PROXY_AUTHORIZATION, PROXY_AUTH)
+			        .body(())
+			        .expect("failed to build request");
+
+			    let mut stream = send_request
+			        .send_request(req)
+			        .await
+			        .expect("failed to send request");
+			    stream.finish().await.expect("failed to finish request");
+
+			    let res = stream
+			        .recv_response()
+			        .await
+			        .expect("failed to receive response");
+			    println!("Status: {}", res.status());
+
+			    let mut body = Vec::new();
+			    while let Some(mut chunk) = stream.recv_data().await.expect("failed to read body") {
+			        body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
+			    }
+			    println!("{}", String::from_utf8_lossy(&body));
+			}
+
+			async fn resolve(host: &str, port: u16) -> SocketAddr {
+			    tokio::net::lookup_host((host, port))
+			        .await
+			        .unwrap_or_else(|e| panic!("failed to resolve {host}: {e}"))
+			        .next()
+			        .unwrap_or_else(|| panic!("{host} has no address"))
+			}
+
+			fn unspecified_addr(peer: SocketAddr) -> SocketAddr {
+			    if peer.is_ipv4() {
+			        (Ipv4Addr::UNSPECIFIED, 0).into()
+			    } else {
+			        (Ipv6Addr::UNSPECIFIED, 0).into()
+			    }
+			}
+
+			fn quic_config() -> quinn::ClientConfig {
+			    let roots = rustls::RootCertStore {
+			        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+			    };
+			    let mut tls = rustls::ClientConfig::builder()
+			        .with_root_certificates(roots)
+			        .with_no_client_auth();
+			    tls.alpn_protocols = vec![b"h3".to_vec()];
+
+			    let tls = quinn::crypto::rustls::QuicClientConfig::try_from(tls)
+			        .expect("TLS config is not valid for QUIC");
+			    quinn::ClientConfig::new(Arc::new(tls))
+			}
+			```
+
+			This shows how to proxy MITM style requests. In this case, we receive your HTTP/3 request, establish a HTTP/3 connection to your target server, execute the TLS handshake and then forward your request. This lets you proxy HTTP/3 to the end target, but in return we are able to see everything in your Requests and Responses.
+		</Tab>
+	</Tabs>
+	</Accordion>
+</Accordion>
+
+## HTTP/3 over SOCKS5 UDP - Controlling Your Fingerprint
+The example above shows how to proxy TCP traffic over a HTTP/3 connection. The example below shows how to proxy HTTP/3 using a UDP proxy. Most proxy providers who talk about "HTTP/3 proxying" mean this second option. 
+
+When proxying HTTP/3 using a HTTP/3 MITM proxy, the proxy server is responsible for performing the TLS handshake with the target. As such, you end up with a TLS fingerprint (JA3/JA4) that might not be ideal for your use-case. Until the CONNECT-UDP method becomes widespread, the best option is proxy your HTTP/3 traffic using SOCKS5 UDP proxies.
+
+<Tabs>
+	<Tab title="Rust">
+		```rust main.rs
+		// tokio = { version = "1", features = ["full"] }
+		// rustls = "0.23"
+		// webpki-roots = "1"
+		// quinn = "0.11"
+		// h3 = "0.0.8"
+		// h3-quinn = "0.0.10"
+		// http = "1"
+		// bytes = "1"
+
+		use std::io::{self, IoSliceMut};
+		use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+		use std::pin::Pin;
+		use std::sync::Arc;
+		use std::task::{ready, Context, Poll};
+
+		use bytes::Buf;
+		use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadBuf};
+		use tokio::net::{TcpStream, UdpSocket};
+
+		const USER: &str = "...";
+		const PASS: &str = "...";
+
+		const PROXY: &str = "residential.byteful.com";
+		const PORT: u16 = 8765;
+
+		const TARGET_HOST: &str = "http-ip.tools.byteful.com";
+		const TARGET_PORT: u16 = 443;
+
+		#[tokio::main]
+		async fn main() {
+		    rustls::crypto::aws_lc_rs::default_provider()
+		        .install_default()
+		        .expect("failed to install rustls crypto provider");
+
+		    let proxy_addr = resolve(PROXY, PORT).await;
+		    // QUIC sends datagrams to an IP address, so the client resolves the target.
+		    let target_addr = resolve(TARGET_HOST, TARGET_PORT).await;
+
+		    let socket = Socks5UdpSocket::associate(proxy_addr, USER, PASS)
+		        .await
+		        .expect("SOCKS5 UDP ASSOCIATE failed");
+
+		    let mut endpoint = quinn::Endpoint::new_with_abstract_socket(
+		        quinn::EndpointConfig::default(),
+		        None,
+		        Arc::new(socket),
+		        Arc::new(quinn::TokioRuntime),
+		    )
+		    .expect("failed to create QUIC endpoint");
+		    endpoint.set_default_client_config(quic_config());
+
+		    // The QUIC and TLS handshakes run between this client and the target.
+		    // The TLS fingerprint is the fingerprint of this client, not of the proxy.
+		    let conn = endpoint
+		        .connect(target_addr, TARGET_HOST)
+		        .expect("failed to start QUIC handshake")
+		        .await
+		        .expect("QUIC handshake with target failed");
+
+		    let (mut driver, mut send_request) = h3::client::new(h3_quinn::Connection::new(conn))
+		        .await
+		        .expect("HTTP/3 handshake with target failed");
+		    tokio::spawn(async move { driver.wait_idle().await });
+
+		    let req = http::Request::get(format!("https://{TARGET_HOST}/"))
+		        .body(())
+		        .expect("failed to build request");
+
+		    let mut stream = send_request
+		        .send_request(req)
+		        .await
+		        .expect("failed to send request");
+		    stream.finish().await.expect("failed to finish request");
+
+		    let res = stream
+		        .recv_response()
+		        .await
+		        .expect("failed to receive response");
+		    println!("Status: {}", res.status());
+
+		    let mut body = Vec::new();
+		    while let Some(mut chunk) = stream.recv_data().await.expect("failed to read body") {
+		        body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
+		    }
+		    println!("{}", String::from_utf8_lossy(&body));
+		}
+
+		/// A UDP socket that sends each datagram through a SOCKS5 UDP relay.
+		#[derive(Debug)]
+		struct Socks5UdpSocket {
+		    socket: UdpSocket,
+		    relay: SocketAddr,
+		    // The proxy ends the UDP association when this TCP connection closes.
+		    _control: TcpStream,
+		}
+
+		impl Socks5UdpSocket {
+		    /// Asks the proxy for a UDP relay (RFC 1928 section 7), with username and password auth (RFC 1929).
+		    async fn associate(proxy: SocketAddr, user: &str, pass: &str) -> io::Result<Self> {
+		        let mut control = TcpStream::connect(proxy).await?;
+
+		        // Version 5, one auth method: username and password.
+		        control.write_all(&[5, 1, 2]).await?;
+		        let mut reply = [0; 2];
+		        control.read_exact(&mut reply).await?;
+		        if reply != [5, 2] {
+		            return Err(io::Error::other("proxy refused username and password auth"));
+		        }
+
+		        let mut auth = vec![1, u8::try_from(user.len()).expect("username longer than 255 bytes")];
+		        auth.extend_from_slice(user.as_bytes());
+		        auth.push(u8::try_from(pass.len()).expect("password longer than 255 bytes"));
+		        auth.extend_from_slice(pass.as_bytes());
+		        control.write_all(&auth).await?;
+		        control.read_exact(&mut reply).await?;
+		        if reply != [1, 0] {
+		            return Err(io::Error::other("proxy rejected the username or password"));
+		        }
+
+		        // UDP ASSOCIATE. 0.0.0.0:0 tells the proxy that the client address is not known yet.
+		        control.write_all(&[5, 3, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+		        let mut head = [0; 4];
+		        control.read_exact(&mut head).await?;
+		        if head[1] != 0 {
+		            return Err(io::Error::other(format!("UDP ASSOCIATE failed with reply code {}", head[1])));
+		        }
+
+		        let ip: IpAddr = match head[3] {
+		            1 => {
+		                let mut ip = [0; 4];
+		                control.read_exact(&mut ip).await?;
+		                ip.into()
+		            }
+		            4 => {
+		                let mut ip = [0; 16];
+		                control.read_exact(&mut ip).await?;
+		                ip.into()
+		            }
+		            atyp => return Err(io::Error::other(format!("unsupported relay address type {atyp}"))),
+		        };
+		        let port = control.read_u16().await?;
+
+		        // A relay address of 0.0.0.0 means "the address of the proxy".
+		        let relay = if ip.is_unspecified() {
+		            SocketAddr::new(proxy.ip(), port)
+		        } else {
+		            SocketAddr::new(ip, port)
+		        };
+
+		        let socket = UdpSocket::bind(unspecified_addr(relay)).await?;
+		        Ok(Self { socket, relay, _control: control })
+		    }
+		}
+
+		impl quinn::AsyncUdpSocket for Socks5UdpSocket {
+		    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn quinn::UdpPoller>> {
+		        Box::pin(Socks5UdpPoller(self))
+		    }
+
+		    fn try_send(&self, transmit: &quinn::udp::Transmit) -> io::Result<()> {
+		        // SOCKS5 UDP header: RSV (2 bytes), FRAG, ATYP, DST.ADDR, DST.PORT.
+		        let mut packet = vec![0, 0, 0];
+		        match transmit.destination.ip() {
+		            IpAddr::V4(ip) => {
+		                packet.push(1);
+		                packet.extend_from_slice(&ip.octets());
+		            }
+		            IpAddr::V6(ip) => {
+		                packet.push(4);
+		                packet.extend_from_slice(&ip.octets());
+		            }
+		        }
+		        packet.extend_from_slice(&transmit.destination.port().to_be_bytes());
+		        packet.extend_from_slice(transmit.contents);
+
+		        self.socket.try_send_to(&packet, self.relay)?;
+		        Ok(())
+		    }
+
+		    fn poll_recv(
+		        &self,
+		        cx: &mut Context,
+		        bufs: &mut [IoSliceMut<'_>],
+		        meta: &mut [quinn::udp::RecvMeta],
+		    ) -> Poll<io::Result<usize>> {
+		        loop {
+		            let mut buf = ReadBuf::new(&mut bufs[0]);
+		            ready!(self.socket.poll_recv_from(cx, &mut buf))?;
+		            let received = buf.filled().len();
+
+		            // Drop a datagram with a header that this example does not parse.
+		            let Some((source, header_len)) = parse_udp_header(&bufs[0][..received]) else {
+		                continue;
+		            };
+
+		            let len = received - header_len;
+		            bufs[0].copy_within(header_len..received, 0);
+
+		            meta[0] = quinn::udp::RecvMeta {
+		                addr: source,
+		                len,
+		                stride: len,
+		                ..Default::default()
+		            };
+		            return Poll::Ready(Ok(1));
+		        }
+		    }
+
+		    fn local_addr(&self) -> io::Result<SocketAddr> {
+		        self.socket.local_addr()
+		    }
+		}
+
+		#[derive(Debug)]
+		struct Socks5UdpPoller(Arc<Socks5UdpSocket>);
+
+		impl quinn::UdpPoller for Socks5UdpPoller {
+		    fn poll_writable(self: Pin<&mut Self>, cx: &mut Context) -> Poll<io::Result<()>> {
+		        self.0.socket.poll_send_ready(cx)
+		    }
+		}
+
+		/// Returns the source address and the header length of a SOCKS5 UDP datagram.
+		///
+		/// Returns `None` for a fragment (FRAG is not 0), because QUIC does not need them.
+		fn parse_udp_header(packet: &[u8]) -> Option<(SocketAddr, usize)> {
+		    match packet.get(..4)? {
+		        [0, 0, 0, 1] => {
+		            let ip: [u8; 4] = packet.get(4..8)?.try_into().ok()?;
+		            let port = u16::from_be_bytes(packet.get(8..10)?.try_into().ok()?);
+		            Some(((ip, port).into(), 10))
+		        }
+		        [0, 0, 0, 4] => {
+		            let ip: [u8; 16] = packet.get(4..20)?.try_into().ok()?;
+		            let port = u16::from_be_bytes(packet.get(20..22)?.try_into().ok()?);
+		            Some(((ip, port).into(), 22))
+		        }
+		        _ => None,
+		    }
+		}
+
+		async fn resolve(host: &str, port: u16) -> SocketAddr {
+		    tokio::net::lookup_host((host, port))
+		        .await
+		        .unwrap_or_else(|e| panic!("failed to resolve {host}: {e}"))
+		        .next()
+		        .unwrap_or_else(|| panic!("{host} has no address"))
+		}
+
+		fn unspecified_addr(peer: SocketAddr) -> SocketAddr {
+		    if peer.is_ipv4() {
+		        (Ipv4Addr::UNSPECIFIED, 0).into()
+		    } else {
+		        (Ipv6Addr::UNSPECIFIED, 0).into()
+		    }
+		}
+
+		fn quic_config() -> quinn::ClientConfig {
+		    let roots = rustls::RootCertStore {
+		        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+		    };
+		    let mut tls = rustls::ClientConfig::builder()
+		        .with_root_certificates(roots)
+		        .with_no_client_auth();
+		    tls.alpn_protocols = vec![b"h3".to_vec()];
+
+		    let tls = quinn::crypto::rustls::QuicClientConfig::try_from(tls)
+		        .expect("TLS config is not valid for QUIC");
+		    quinn::ClientConfig::new(Arc::new(tls))
+		}
+		```
+
+		The example gives `quinn` a custom UDP socket. The socket asks the proxy for a UDP relay with the SOCKS5 UDP ASSOCIATE command. It adds the SOCKS5 UDP header to each datagram that it sends, and removes the header from each datagram that it receives.
+
+		The QUIC and TLS handshakes run between your client and the target, so the target sees the TLS fingerprint of your client. QUIC sends datagrams to an IP address, so the client resolves the target hostname itself.
+	</Tab>
+</Tabs>
+

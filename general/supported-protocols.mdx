@@ -1,0 +1,71 @@
+---
+title: 'Supported Protocols'
+description: 'Protocol support information for Byteful services'
+---
+
+All proxy services from Byteful support multiple protocols on the same port to ensure compatibility and ease of use with a wide range of applications.
+
+## Protocol Support Matrix
+The table below details the protocol support across our various proxy services:
+
+|        Service Type        | HTTP/S | SOCKS5 TCP | SOCKS5 UDP  |
+|----------------------------|--------|------------|-------------|
+| Datacenter Proxies         |   ✅   |     ✅     |     ✅     |
+| Static Residential Proxies |   ✅   |     ✅     |     ✅     |
+| Residential Data      |   ✅   |     ✅     |      ✅        |
+| Mobile Data      |   ✅   |     ✅     |      ✅      |
+
+
+## HTTP/S Support
+Our proxies support the tunneling of HTTPS connections. Both HTTP and HTTPS proxy connections tunnel HTTPS connections to SSL targets via the CONNECT method. Bytes flow through the connection to the target  website, encrypted and not visble for the proxy server to see. This is known as "HTTPS to the Target".
+
+- HTTPS to the Proxy means that when talking to our server to begin proxying, information such as your target website and your authentication credentials are encrypted. To do HTTPS to the Proxy, simply set "HTTPS" as the scheme in your proxy string (see tables  above for product support).
+
+- HTTPS to the Target means that when talking to your end website, all data is encrypted and unreadable to anyone but you. This inlcudes us, we cannot see what you are doing either. To do HTTPS to the Target, simply set the scheme of your desired website to "HTTPS". However, the initial communication with the proxy server, where authentication credentials and your desired target is provided, is unencrypted.
+
+<Note>
+To summarise, set the scheme of your proxy string to "HTTPS" to protect your proxy authentication credentials and set the scheme of your target  website to "HTTPS" to protect the data being sent between you and the target website.
+</Note>
+
+## SOCKS5 Support
+All product types support SOCKS5. We support non-RFC behaviour for "optimistic sending". This allows clients to send all parts of the SOCKS5 handshake without waiting for a response, cutting down on round-trips and decreasing latency.
+
+### SOCKS5 TCP Support
+All of our proxy services support SOCKS5 TCP connections, providing a versatile option for applications that require this protocol. SOCKS5 offers advantages for certain use cases where HTTP proxying might be insufficient.
+
+### SOCKS5 UDP Support
+All of our proxy services support SOCKS5 UDP connections, allowing the proxying of QUIC and HTTP/3 traffic. If you wish to use SOCKS5 UDP over our Residential and Mobile proxy network, you will have to KYC and reach out to our support team.
+
+#### Residential Sessions with SOCKS5 UDP
+Approximately 15% of our Residential nodes do not support SOCKS5 UDP. SOCKS5 UDP traffic therefore uses a slightly smaller pool of nodes than HTTP traffic.
+
+If one [sticky session](/general/sticky-vs-rotating-residential-proxies#sticky-residential-proxies) sends both SOCKS5 UDP and HTTP traffic, send the SOCKS5 UDP request first. The session then starts on a node that supports SOCKS5 UDP.
+
+If you send an HTTP request first, the session can start on a node that does not support SOCKS5 UDP. Your next SOCKS5 UDP request then moves the session to a node that supports SOCKS5 UDP.
+
+## Protocol Selection
+When connecting to our proxies, you can choose the protocol that best fits your needs:
+
+- Use *HTTP/S* for web browsing, data collection, and most general use cases
+- Use *SOCKS5 TCP* if your client requires it
+- Use *SOCKS5 UDP* for HTTP/3 and video streaming
+
+
+<CardGroup cols={2}>
+  <Card
+    title = "Supported Protocol Versions"
+    icon = "gear-code"
+    href =  "/general/supported-protocol-versions"
+  >
+    Learn about supported protocol versions on different services. See where and how you can do HTTP/1.1, HTTP/2, HTTP/3 and SOCKS5 on our services.
+  </Card>
+
+  <Card
+    title = "Code Examples"
+    icon = "code"
+    href =  "/general/code-examples"
+  >
+	Learn how to establish HTTP/1.1, HTTP/2, HTTP3 and SOCKS5 proxy connections. See how you can tunnel all traffic types, including QUIC through Byteful services.
+  </Card>
+</CardGroup>
+
